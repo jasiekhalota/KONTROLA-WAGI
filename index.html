@@ -1,0 +1,1087 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dziennik wagi</title>
+<meta name="description" content="Prosty dziennik wagi z wykresem trendu (średnia z 7 dni). Dane zapisywane lokalnie na urządzeniu, eksport do Excela.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0B6E73" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E161B" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Waga">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+img{max-width:100%}
+[hidden]:not([hidden=until-found i]){display:none!important}
+</style>
+<style>
+:root {
+  /* Układ: jedna kolumna do 880 px. Szybki wpis na górze, potem podsumowanie, wykres, historia, ustawienia. */
+  --bg: #F5F8F9;
+  --surface: #FFFFFF;
+  --fg: #14212B;
+  --muted: #586873;
+  --line: #D8E1E6;
+  --accent: #0B6E73;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #E1F0F0;
+  --goal: #A55F08;
+  --raw: #7F99A4;
+  --danger: #B3261E;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E161B;
+    --surface: #152028;
+    --fg: #E6EEF2;
+    --muted: #9AAAB4;
+    --line: #263640;
+    --accent: #4FC1C6;
+    --accent-ink: #06262A;
+    --accent-soft: #16313A;
+    --goal: #E0A24A;
+    --raw: #5F7783;
+    --danger: #F2877F;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E161B;
+  --surface: #152028;
+  --fg: #E6EEF2;
+  --muted: #9AAAB4;
+  --line: #263640;
+  --accent: #4FC1C6;
+  --accent-ink: #06262A;
+  --accent-soft: #16313A;
+  --goal: #E0A24A;
+  --raw: #5F7783;
+  --danger: #F2877F;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-top: calc(24px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+
+.top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: 30px; line-height: 1.15; margin: 0; text-wrap: balance; }
+.lede { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
+.badge { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; color: var(--muted); background: var(--surface); }
+.badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+.h2 { font-family: var(--font-display); font-weight: 600; font-size: 18px; line-height: 1.3; margin: 0 0 12px; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.panel .h2 { margin-bottom: 12px; }
+.panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
+.panel-head .h2 { margin: 0; }
+
+.demo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.demo[hidden] { display: none; }
+
+.fields { display: grid; grid-template-columns: 150px 120px minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.fields.two { grid-template-columns: 1fr 1fr auto; }
+.f { min-width: 0; }
+label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.opt { opacity: .85; }
+input[type="text"], input[type="date"] {
+  font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px;
+  height: 44px; padding: 0 12px; width: 100%; min-width: 0; max-width: 100%;
+}
+input::placeholder { color: var(--muted); opacity: .8; }
+.btn {
+  height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--accent-ink);
+  font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.btn.ghost { background: transparent; color: var(--accent); height: 36px; padding: 0 12px; }
+.btn:disabled { opacity: .6; cursor: default; }
+.hint { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.hint:empty { display: none; }
+.msg { margin: 8px 0 0; font-size: 14px; min-height: 0; color: var(--accent); }
+.msg:empty { display: none; }
+.msg.err { color: var(--danger); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.stat { padding: 14px 16px 14px 0; min-width: 0; }
+.stat + .stat { padding-left: 16px; border-left: 1px solid var(--line); }
+.stat dt { font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.stat dd { margin: 0; }
+.stat .v { font-family: var(--font-display); font-weight: 600; font-size: 28px; line-height: 1.2; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat .v small { font-family: var(--font-body); font-weight: 500; font-size: 15px; color: var(--muted); }
+.stat .s { font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) {
+  .stats { grid-template-columns: 1fr 1fr; }
+  .stat:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .stat:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--line); }
+  .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-width: 100%; }
+.seg button { font: inherit; font-size: 13px; color: var(--muted); background: transparent; border: 0; padding: 7px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 4px; min-height: 28px; color: var(--muted); font-size: 13.5px; }
+.readout strong { font-family: var(--font-display); font-size: 18px; color: var(--fg); font-variant-numeric: tabular-nums; }
+#chart { width: 100%; min-width: 0; }
+#chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.c-grid { stroke: var(--line); stroke-width: 1; fill: none; }
+.c-raw-line { stroke: var(--raw); stroke-width: 1.25; fill: none; }
+.c-ma { stroke: var(--accent); stroke-width: 2.75; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.c-dot { fill: var(--surface); stroke: var(--raw); stroke-width: 1.5; }
+.c-last { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.c-goal { stroke: var(--goal); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.c-goal-t { fill: var(--goal); font-size: 12px; font-weight: 600; font-family: var(--font-body); }
+.c-axis { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
+.c-guide { stroke: var(--muted); stroke-width: 1; fill: none; }
+.c-hl { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
+.legend[hidden], .legend li[hidden] { display: none; }
+.k { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.k.raw { border-color: var(--raw); }
+.k.ma { border-color: var(--accent); border-top-width: 3px; }
+.k.goal { border-color: var(--goal); border-top-style: dashed; }
+.empty { margin: 0; padding: 28px 8px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.empty strong { color: var(--fg); font-family: var(--font-display); font-size: 17px; }
+
+.rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 132px 84px 64px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 6px 0; min-height: 48px; border-bottom: 1px solid var(--line); }
+.r-date { white-space: nowrap; }
+.r-kg { font-weight: 600; font-variant-numeric: tabular-nums; }
+.r-delta { color: var(--muted); font-variant-numeric: tabular-nums; }
+.r-note { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.r-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex-wrap: wrap; }
+.ask { font-size: 13px; color: var(--muted); margin-right: 4px; }
+.link { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 500; padding: 8px 8px; min-height: 36px; border-radius: 6px; cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.link.danger { color: var(--danger); }
+.more { margin-top: 6px; }
+.more[hidden] { display: none; }
+.none { color: var(--muted); margin: 0; }
+@media (max-width: 600px) {
+  .row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "d k x" "n n a"; }
+  .r-date { grid-area: d; }
+  .r-kg { grid-area: k; }
+  .r-delta { grid-area: x; }
+  .r-note { grid-area: n; }
+  .r-actions { grid-area: a; }
+}
+
+details.panel > summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 18px; list-style-position: inside; }
+details.panel[open] > summary { margin-bottom: 14px; }
+.tip { margin: 0; font-size: 13.5px; color: var(--muted); max-width: 68ch; }
+
+@media (max-width: 720px) {
+  .fields, .fields.two { grid-template-columns: 1fr 1fr; }
+  .f-note, .f-btn { grid-column: 1 / -1; }
+  .f-btn .btn { width: 100%; }
+  h1 { font-size: 26px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .link, .seg button { transition: background-color .15s, color .15s, opacity .15s; }
+}
+
+.top-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+select {
+  font: inherit; font-size: 14px; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; height: 36px; padding: 0 10px; max-width: 100%;
+}
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.btn.ghost-b { background: transparent; color: var(--accent); }
+.h3 { font-family: var(--font-display); font-weight: 600; font-size: 15px; margin: 20px 0 0; }
+#exportBox .tip { margin-top: 2px; }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 10px 8px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.18); z-index: 10; max-width: calc(100% - 32px);
+}
+@media (max-width: 520px) { .actions .btn { flex: 1 1 100%; } }
+@media (display-mode: standalone) { #installBtn { display: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Dziennik wagi</h1>
+      <p class="lede">Zapisuj wagę, a wykres pokaże trend zamiast pojedynczych wahań.</p>
+    </div>
+    <div class="top-r">
+      <span class="badge"><i></i><span id="badgeText">Wczytuję…</span></span>
+      <button type="button" class="btn ghost" id="installBtn" hidden>Zainstaluj aplikację</button>
+    </div>
+  </header>
+
+  <div class="demo" id="iosTip" role="note" hidden>
+    <span>Aby zainstalować na iPhonie: stuknij <b>Udostępnij</b> <span aria-hidden="true">⎋</span>, potem <b>Do ekranu początkowego</b>.</span>
+    <button type="button" class="btn ghost" id="iosTipClose">OK</button>
+  </div>
+
+  <div class="demo" id="demoBanner" role="status" hidden>
+    <span>To dane przykładowe. Nic z tego nie jest zapisane.</span>
+    <button type="button" class="btn ghost" id="exitDemo">Zacznij własny dziennik</button>
+  </div>
+
+  <form class="panel" id="entryForm" novalidate autocomplete="off">
+    <h2 class="h2">Nowy pomiar</h2>
+    <div class="fields">
+      <div class="f f-date">
+        <label for="fDate">Data</label>
+        <input id="fDate" type="date" required>
+      </div>
+      <div class="f f-kg">
+        <label for="fKg">Waga (kg)</label>
+        <input id="fKg" type="text" inputmode="decimal" placeholder="np. 82,4" autocomplete="off" required>
+      </div>
+      <div class="f f-note">
+        <label for="fNote">Notatka <span class="opt">(opcjonalnie)</span></label>
+        <input id="fNote" type="text" maxlength="200" placeholder="np. po weekendzie, po treningu">
+      </div>
+      <div class="f f-btn">
+        <button class="btn" id="fBtn" type="submit">Zapisz pomiar</button>
+      </div>
+    </div>
+    <p class="hint" id="dateHint"></p>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </form>
+
+  <dl class="stats" id="stats" aria-label="Podsumowanie"></dl>
+
+  <section class="panel" aria-labelledby="hChart">
+    <div class="panel-head">
+      <h2 class="h2" id="hChart">Przebieg</h2>
+      <div class="seg" id="seg" role="group" aria-label="Zakres wykresu">
+        <button type="button" data-range="30" aria-pressed="false">30 dni</button>
+        <button type="button" data-range="90" aria-pressed="true">90 dni</button>
+        <button type="button" data-range="365" aria-pressed="false">Rok</button>
+        <button type="button" data-range="all" aria-pressed="false">Wszystko</button>
+      </div>
+    </div>
+    <p class="readout" id="readout"></p>
+    <div id="chart"></div>
+    <ul class="legend" id="legend" hidden>
+      <li><i class="k raw"></i>Pomiar</li>
+      <li><i class="k ma"></i>Średnia z 7 dni</li>
+      <li id="legGoal" hidden><i class="k goal"></i>Cel</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="hHist">
+    <h2 class="h2" id="hHist">Historia</h2>
+    <ul class="rows" id="rows"></ul>
+    <p class="none" id="rowsNone" hidden>Brak wpisów. Pierwszy pomiar dodasz w formularzu na górze.</p>
+    <button type="button" class="link more" id="moreBtn" hidden></button>
+  </section>
+
+  <details class="panel" id="settingsBox">
+    <summary>Cel i wzrost</summary>
+    <form id="setForm" novalidate autocomplete="off">
+      <div class="fields two">
+        <div class="f">
+          <label for="sGoal">Waga docelowa (kg)</label>
+          <input id="sGoal" type="text" inputmode="decimal" placeholder="np. 78">
+        </div>
+        <div class="f">
+          <label for="sHeight">Wzrost (cm)</label>
+          <input id="sHeight" type="text" inputmode="numeric" placeholder="np. 178">
+        </div>
+        <div class="f f-btn">
+          <button class="btn" type="submit">Zapisz</button>
+        </div>
+      </div>
+      <p class="hint">Wzrost służy tylko do policzenia BMI. Zostaw puste pole, jeśli nie chcesz go widzieć.</p>
+      <p class="msg" id="setMsg" role="status" aria-live="polite"></p>
+    </form>
+  </details>
+
+  <section class="panel" id="exportBox" aria-labelledby="hExport">
+    <div class="panel-head">
+      <h2 class="h2" id="hExport">Eksport i udostępnianie</h2>
+      <div class="sel">
+        <label for="exRange" class="sr">Zakres danych</label>
+        <select id="exRange">
+          <option value="all">Wszystkie pomiary</option>
+          <option value="30">Ostatnie 30 dni</option>
+          <option value="90">Ostatnie 90 dni</option>
+          <option value="365">Ostatni rok</option>
+        </select>
+      </div>
+    </div>
+    <p class="tip">Dane są przechowywane tylko na tym urządzeniu. Wyeksportuj je do Excela, wyślij lekarzowi lub trenerowi albo zrób kopię zapasową.</p>
+    <div class="actions">
+      <button type="button" class="btn" id="exShare" hidden>Udostępnij plik Excel</button>
+      <button type="button" class="btn" id="exXlsx">Pobierz Excel (.xlsx)</button>
+      <button type="button" class="btn ghost-b" id="exCsv">Pobierz CSV</button>
+    </div>
+    <h3 class="h3">Kopia zapasowa</h3>
+    <div class="actions">
+      <button type="button" class="btn ghost-b" id="bkSave">Zapisz kopię (.json)</button>
+      <button type="button" class="btn ghost-b" id="bkLoad">Wczytaj z pliku…</button>
+      <input type="file" id="bkFile" accept=".json,.csv,.txt,application/json,text/csv" hidden>
+      <button type="button" class="link danger" id="wipeBtn">Usuń wszystkie dane</button>
+    </div>
+    <p class="hint">Wczytać można kopię .json z tej aplikacji albo plik CSV (kolumny: data, waga, opcjonalnie notatka). Pomiary z pliku zastąpią wpisy z tych samych dni, pozostałe zostaną zachowane.</p>
+    <p class="msg" id="exMsg" role="status" aria-live="polite"></p>
+  </section>
+
+  <p class="tip">Waż się o stałej porze, na przykład rano po toalecie i przed śniadaniem. W ciągu doby waga potrafi wahać się o 1–2 kg, dlatego ważniejsza od pojedynczego wyniku jest średnia z 7 dni.</p>
+</div>
+
+<div class="toast" id="updToast" role="status" hidden>
+  <span>Dostępna jest nowa wersja aplikacji.</span>
+  <button type="button" class="btn ghost" id="updBtn">Odśwież</button>
+</div>
+
+<script src="xlsx.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var DAY = 86400000, KEY = 'dziennik-wagi-v1';
+  var $ = function (s) { return document.querySelector(s); };
+  var esc = function (s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  var nf1 = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  var nf0 = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 });
+  var fmt = function (v) { return nf1.format(v); };
+  function signed(v) {
+    var r = Math.round(v * 10) / 10;
+    if (r === 0) return '0,0';
+    return (r > 0 ? '+' : '−') + nf1.format(Math.abs(r));
+  }
+  function plural(n, one, few, many) {
+    if (n === 1) return one;
+    var a = n % 10, b = n % 100;
+    return (a >= 2 && a <= 4 && !(b >= 12 && b <= 14)) ? few : many;
+  }
+
+  /* ---------- daty ---------- */
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function todayStr() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function dayOf(s) { var p = s.split('-'); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / DAY); }
+  function strOf(n) { return new Date(n * DAY).toISOString().slice(0, 10); }
+  function validDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s) && strOf(dayOf(s)) === s; }
+  function fmtDay(n, o) {
+    o = Object.assign({ timeZone: 'UTC' }, o);
+    return new Intl.DateTimeFormat('pl-PL', o).format(new Date(n * DAY));
+  }
+  function yearOf(n) { return new Date(n * DAY).getUTCFullYear(); }
+  function dateLabel(n, weekday) {
+    var o = { day: 'numeric', month: 'short' };
+    if (weekday) o.weekday = 'short';
+    if (yearOf(n) !== yearOf(dayOf(todayStr()))) o.year = 'numeric';
+    return fmtDay(n, o);
+  }
+  function relDay(n) {
+    var diff = dayOf(todayStr()) - n;
+    if (diff === 0) return 'dzisiaj';
+    if (diff === 1) return 'wczoraj';
+    if (diff > 1 && diff < 14) return diff + ' dni temu';
+    return dateLabel(n, false);
+  }
+
+  /* ---------- stan ---------- */
+  var S = {
+    entries: [], settings: { goal: null, height: null },
+    mode: 'pending', loaded: false, persist: true, slow: false,
+    demo: false, range: 90, showAll: false, confirmDel: null
+  };
+  var demoCache = null;
+  function demoData() {
+    if (demoCache) return demoCache;
+    var t = dayOf(todayStr()), list = [];
+    for (var i = 74; i >= 0; i--) {
+      if (i % 9 === 4) continue;
+      var kg = 86.4 - (74 - i) * 0.055 + Math.sin(i * 1.7) * 0.45 + Math.sin(i * 0.63) * 0.3;
+      list.push({ day: t - i, date: strOf(t - i), kg: Math.round(kg * 10) / 10, note: i % 14 === 0 ? 'Po weekendzie' : '' });
+    }
+    demoCache = { entries: list, settings: { goal: 78, height: 178 } };
+    return demoCache;
+  }
+  function cur() { return S.demo ? demoData() : { entries: S.entries, settings: S.settings }; }
+
+  function addAvg(a) {
+    return a.map(function (e, i) {
+      var s = 0, n = 0;
+      for (var j = i; j >= 0 && a[j].day >= e.day - 6; j--) { s += a[j].kg; n++; }
+      return { date: e.date, day: e.day, kg: e.kg, note: e.note, avg: s / n, n: n };
+    });
+  }
+
+  /* ---------- zapis lokalny (localStorage w tej przeglądarce) ---------- */
+  function cleanEntries(arr) {
+    var map = {};
+    (arr || []).forEach(function (e) {
+      if (!e) return;
+      var kg = typeof e.kg === 'string' ? parseFloat(e.kg.replace(',', '.')) : +e.kg;
+      if (validDate(e.date) && isFinite(kg) && kg >= 20 && kg <= 400) {
+        map[e.date] = { date: e.date, day: dayOf(e.date), kg: Math.round(kg * 10) / 10, note: typeof e.note === 'string' ? e.note.slice(0, 200) : '' };
+      }
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.day - b.day; });
+  }
+  function cleanSettings(o) {
+    o = o || {};
+    var g = o.goal == null || o.goal === '' ? null : +o.goal, h = o.height == null || o.height === '' ? null : +o.height;
+    return { goal: isFinite(g) && g !== null ? g : null, height: isFinite(h) && h !== null ? h : null };
+  }
+  function localLoad() {
+    try {
+      localStorage.setItem(KEY + '-t', '1'); localStorage.removeItem(KEY + '-t');
+    } catch (e) { S.persist = false; }
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      var o = JSON.parse(raw);
+      S.entries = cleanEntries(o.entries);
+      if (o.settings) S.settings = cleanSettings(o.settings);
+    } catch (e) { /* pusty dziennik */ }
+  }
+  function localSave() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        entries: S.entries.map(function (e) { return { date: e.date, kg: e.kg, note: e.note }; }),
+        settings: S.settings
+      }));
+    } catch (e) { S.persist = false; }
+  }
+  function putEntry(e) {
+    var i = S.entries.findIndex(function (x) { return x.date === e.date; });
+    var item = { date: e.date, day: dayOf(e.date), kg: e.kg, note: e.note };
+    if (i >= 0) S.entries[i] = item; else S.entries.push(item);
+    S.entries.sort(function (a, b) { return a.day - b.day; });
+    localSave();
+    return Promise.resolve();
+  }
+  function delEntry(date) {
+    S.entries = S.entries.filter(function (x) { return x.date !== date; });
+    localSave();
+    return Promise.resolve();
+  }
+  function putSettings(st) {
+    S.settings = st; localSave();
+    return Promise.resolve();
+  }
+  function startLocal() {
+    S.mode = 'local'; localLoad(); S.loaded = true; S.slow = false;
+    renderAll();
+  }
+
+  /* ---------- widok: podsumowanie ---------- */
+  function stat(label, value, sub) {
+    return '<div class="stat"><dt>' + label + '</dt><dd class="v">' + value + '</dd><dd class="s">' + sub + '</dd></div>';
+  }
+  function renderStats() {
+    var el = $('#stats'), c = cur(), a = c.entries;
+    if (!S.loaded || !a.length) {
+      el.innerHTML = stat('Ostatni pomiar', '—', 'brak danych') +
+        stat('Średnia z 7 dni', '—', '') +
+        stat('Zmiana od początku', '—', '') +
+        stat('Do celu', '—', c.settings.goal != null ? 'cel ' + fmt(c.settings.goal) + ' kg' : '<button type="button" class="link" data-act="goal" style="padding-left:0">Ustaw cel</button>');
+      return;
+    }
+    var last = a[a.length - 1], first = a[0], av = addAvg(a)[a.length - 1], g = c.settings.goal, h = c.settings.height;
+    var bmi = h ? ' · BMI ' + fmt(last.kg / Math.pow(h / 100, 2)) : '';
+    var s1 = stat('Ostatni pomiar', fmt(last.kg) + ' <small>kg</small>', relDay(last.day) + bmi);
+    var s2 = stat('Średnia z 7 dni', fmt(av.avg) + ' <small>kg</small>', av.n + ' ' + plural(av.n, 'pomiar', 'pomiary', 'pomiarów') + ' w ostatnim tygodniu');
+    var s3 = a.length > 1
+      ? stat('Zmiana od początku', signed(last.kg - first.kg) + ' <small>kg</small>', 'od ' + dateLabel(first.day, false))
+      : stat('Zmiana od początku', '—', 'potrzebne 2 pomiary');
+    var s4;
+    if (g == null) {
+      s4 = stat('Do celu', '—', '<button type="button" class="link" data-act="goal" style="padding-left:0">Ustaw cel</button>');
+    } else {
+      var diff = last.kg - g;
+      s4 = Math.abs(diff) < 0.05
+        ? stat('Do celu', 'Osiągnięty', 'cel ' + fmt(g) + ' kg')
+        : stat('Do celu', fmt(Math.abs(diff)) + ' <small>kg</small>', 'cel ' + fmt(g) + ' kg · ' + (diff > 0 ? 'w dół' : 'w górę'));
+    }
+    el.innerHTML = s1 + s2 + s3 + s4;
+  }
+
+  /* ---------- widok: wykres ---------- */
+  var chartCtx = null;
+  function niceStep(r) {
+    var steps = [0.5, 1, 2, 5, 10, 20, 50], raw = r / 4;
+    for (var i = 0; i < steps.length; i++) if (steps[i] >= raw) return steps[i];
+    return 100;
+  }
+  function setReadout(e) {
+    var ro = $('#readout');
+    ro.innerHTML = '<strong>' + fmt(e.kg) + ' kg</strong><span>' + esc(dateLabel(e.day, true)) + '</span><span>średnia z 7 dni: ' + fmt(e.avg) + ' kg</span>' +
+      (e.note ? '<span>' + esc(e.note) + '</span>' : '');
+  }
+  function emptyHtml() {
+    return '<div class="empty"><strong>Tu pojawi się wykres</strong><span>Wpisz pierwszy pomiar w formularzu powyżej albo zobacz, jak wygląda dziennik z przykładowymi danymi.</span><button type="button" class="btn ghost" data-act="demo">Zobacz przykład</button></div>';
+  }
+  function drawChart() {
+    var box = $('#chart'), ro = $('#readout'), legend = $('#legend');
+    var c = cur(), all = c.entries;
+    chartCtx = null;
+    if (!S.loaded) { box.innerHTML = '<p class="empty">Wczytuję dziennik…</p>'; ro.innerHTML = ''; legend.hidden = true; return; }
+    if (!all.length) { box.innerHTML = emptyHtml(); ro.innerHTML = ''; legend.hidden = true; return; }
+    var today = dayOf(todayStr());
+    var list = addAvg(all);
+    if (S.range !== 'all') { var start = today - S.range + 1; list = list.filter(function (e) { return e.day >= start; }); }
+    if (!list.length) { box.innerHTML = '<p class="empty">Brak pomiarów w tym okresie. Wybierz dłuższy zakres.</p>'; ro.innerHTML = ''; legend.hidden = true; return; }
+
+    var w = Math.max(300, Math.floor(box.clientWidth || 640)), h = w < 520 ? 240 : 300;
+    var m = { t: 22, r: 16, b: 28, l: 44 };
+    var x0 = list[0].day, x1 = Math.max(list[list.length - 1].day, x0 + 6);
+    var vals = [];
+    list.forEach(function (e) { vals.push(e.kg, e.avg); });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var goal = c.settings.goal;
+    var showGoal = goal != null && goal >= lo - 15 && goal <= hi + 15;
+    if (showGoal) { lo = Math.min(lo, goal); hi = Math.max(hi, goal); }
+    var step = niceStep(Math.max(hi - lo, 2) + 0.6);
+    var y0 = Math.floor((lo - 0.3) / step) * step, y1 = Math.ceil((hi + 0.3) / step) * step;
+    var X = function (d) { return m.l + (d - x0) / (x1 - x0) * (w - m.l - m.r); };
+    var Y = function (v) { return m.t + (y1 - v) / (y1 - y0) * (h - m.t - m.b); };
+    var f1 = function (n) { return Math.round(n * 10) / 10; };
+
+    var g = '';
+    for (var v = y0; v <= y1 + 1e-9; v += step) {
+      var yy = f1(Y(v));
+      g += '<line class="c-grid" x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + yy + '" y2="' + yy + '"/>';
+      g += '<text class="c-axis" x="' + (m.l - 8) + '" y="' + (yy + 4) + '" text-anchor="end">' + (step < 1 ? fmt(v) : nf0.format(v)) + '</text>';
+    }
+    g += '<text class="c-axis" x="' + (m.l - 8) + '" y="10" text-anchor="end">kg</text>';
+
+    var n = w < 520 ? 3 : 5, span = x1 - x0;
+    var xo = span > 200 ? { month: 'short', year: 'numeric' } : (span > 330 ? { day: 'numeric', month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' });
+    for (var i = 0; i < n; i++) {
+      var d = Math.round(x0 + span * i / (n - 1));
+      g += '<text class="c-axis" x="' + f1(X(d)) + '" y="' + (h - 8) + '" text-anchor="' + (i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle') + '">' + esc(fmtDay(d, xo)) + '</text>';
+    }
+
+    if (showGoal) {
+      var gy = f1(Y(goal)), ty = gy - 6 < 12 ? gy + 15 : gy - 6;
+      g += '<line class="c-goal" x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + gy + '" y2="' + gy + '"/>';
+      g += '<text class="c-goal-t" x="' + (w - m.r) + '" y="' + ty + '" text-anchor="end">Cel ' + fmt(goal) + ' kg</text>';
+    }
+
+    var pts = list.map(function (e) { return { x: f1(X(e.day)), y: f1(Y(e.kg)), my: f1(Y(e.avg)), e: e }; });
+    if (pts.length > 1) {
+      g += '<polyline class="c-raw-line" points="' + pts.map(function (p) { return p.x + ',' + p.y; }).join(' ') + '"/>';
+      g += '<path class="c-ma" d="' + pts.map(function (p, i) { return (i ? 'L' : 'M') + p.x + ' ' + p.my; }).join(' ') + '"/>';
+    }
+    var r = pts.length > 90 ? 2 : 3.2;
+    pts.forEach(function (p) { g += '<circle class="c-dot" cx="' + p.x + '" cy="' + p.y + '" r="' + r + '"/>'; });
+    var lp = pts[pts.length - 1];
+    g += '<circle class="c-last" cx="' + lp.x + '" cy="' + lp.y + '" r="5"/>';
+    g += '<line class="c-guide" id="guide" x1="0" x2="0" y1="' + m.t + '" y2="' + (h - m.b) + '" visibility="hidden"/>';
+    g += '<circle class="c-hl" id="hl" cx="0" cy="0" r="5" visibility="hidden"/>';
+    g += '<rect x="' + m.l + '" y="0" width="' + (w - m.l) + '" height="' + (h - m.b) + '" fill="transparent"/>';
+
+    var label = 'Wykres wagi. Ostatni pomiar ' + fmt(lp.e.kg) + ' kg, ' + dateLabel(lp.e.day, false) + '. Dokładne wartości są w historii poniżej.';
+    box.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" role="img" aria-label="' + esc(label) + '">' + g + '</svg>';
+    legend.hidden = false;
+    $('#legGoal').hidden = !showGoal;
+    setReadout(lp.e);
+
+    var svg = box.firstChild, guide = svg.querySelector('#guide'), hl = svg.querySelector('#hl');
+    chartCtx = { w: w };
+    svg.addEventListener('pointermove', function (ev) {
+      var rect = svg.getBoundingClientRect();
+      var px = (ev.clientX - rect.left) * (w / rect.width), best = pts[0], bd = Infinity;
+      pts.forEach(function (p) { var dd = Math.abs(p.x - px); if (dd < bd) { bd = dd; best = p; } });
+      guide.setAttribute('x1', best.x); guide.setAttribute('x2', best.x);
+      hl.setAttribute('cx', best.x); hl.setAttribute('cy', best.y);
+      guide.setAttribute('visibility', 'visible'); hl.setAttribute('visibility', 'visible');
+      setReadout(best.e);
+    });
+    svg.addEventListener('pointerleave', function () {
+      guide.setAttribute('visibility', 'hidden'); hl.setAttribute('visibility', 'hidden');
+      setReadout(lp.e);
+    });
+  }
+
+  /* ---------- widok: historia ---------- */
+  function renderHistory() {
+    var ul = $('#rows'), none = $('#rowsNone'), more = $('#moreBtn');
+    var a = cur().entries;
+    if (!S.loaded || !a.length) { ul.innerHTML = ''; none.hidden = !S.loaded; more.hidden = true; return; }
+    none.hidden = true;
+    var rows = a.map(function (e, i) { return { e: e, delta: i > 0 ? e.kg - a[i - 1].kg : null }; }).reverse();
+    var total = rows.length, limit = 14;
+    if (!S.showAll) rows = rows.slice(0, limit);
+    ul.innerHTML = rows.map(function (r) {
+      var e = r.e, dl = dateLabel(e.day, true), acts = '';
+      if (!S.demo) {
+        if (S.confirmDel === e.date) {
+          acts = '<span class="ask">Usunąć?</span><button type="button" class="link danger" data-act="delyes" data-date="' + e.date + '">Tak</button><button type="button" class="link" data-act="delno">Nie</button>';
+        } else {
+          acts = '<button type="button" class="link" data-act="edit" data-date="' + e.date + '" aria-label="Edytuj pomiar z ' + esc(dl) + '">Edytuj</button>' +
+                 '<button type="button" class="link danger" data-act="del" data-date="' + e.date + '" aria-label="Usuń pomiar z ' + esc(dl) + '">Usuń</button>';
+        }
+      }
+      return '<li class="row"><span class="r-date">' + esc(dl) + '</span><span class="r-kg">' + fmt(e.kg) + ' kg</span>' +
+        '<span class="r-delta" title="Zmiana względem poprzedniego pomiaru">' + (r.delta == null ? '' : signed(r.delta)) + '</span>' +
+        '<span class="r-note">' + esc(e.note) + '</span><span class="r-actions">' + acts + '</span></li>';
+    }).join('');
+    more.hidden = total <= limit;
+    more.textContent = S.showAll ? 'Pokaż mniej' : 'Pokaż wszystkie (' + total + ')';
+  }
+
+  /* ---------- widok: reszta ---------- */
+  function renderMeta() {
+    var bt = $('#badgeText');
+    if (!S.loaded) bt.textContent = 'Wczytuję…';
+    else bt.textContent = S.persist ? 'Zapisane na tym urządzeniu' : 'Bez zapisu: dane znikną po zamknięciu strony';
+    $('#demoBanner').hidden = !S.demo;
+    var d = $('#fDate').value, ex = null;
+    S.entries.forEach(function (e) { if (e.date === d) ex = e; });
+    $('#fBtn').textContent = ex ? 'Zaktualizuj pomiar' : 'Zapisz pomiar';
+    $('#dateHint').textContent = ex ? 'Dla tego dnia jest już wpis (' + fmt(ex.kg) + ' kg). Zapis go zastąpi.' : '';
+    $('#fBtn').disabled = !S.loaded;
+  }
+  function syncSettings() {
+    var f = $('#setForm');
+    if (f.contains(document.activeElement)) return;
+    $('#sGoal').value = S.settings.goal != null ? String(S.settings.goal).replace('.', ',') : '';
+    $('#sHeight').value = S.settings.height != null ? String(S.settings.height).replace('.', ',') : '';
+  }
+  function renderRange() {
+    Array.prototype.forEach.call(document.querySelectorAll('#seg button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-range') === String(S.range)));
+    });
+  }
+  function renderAll() {
+    renderMeta(); renderStats(); drawChart(); renderHistory(); syncSettings(); renderRange();
+  }
+
+  /* ---------- komunikaty ---------- */
+  var msgTimer = null;
+  function say(id, text, isErr) {
+    var el = $(id);
+    el.textContent = text; el.className = 'msg' + (isErr ? ' err' : '');
+    clearTimeout(msgTimer);
+    if (text && !isErr) msgTimer = setTimeout(function () { el.textContent = ''; }, 5000);
+  }
+  function parseNum(s, min, max) {
+    s = String(s).trim().replace(/\s/g, '').replace(',', '.');
+    if (s === '') return { empty: true };
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return { bad: true };
+    var v = Math.round(parseFloat(s) * 10) / 10;
+    if (v < min || v > max) return { bad: true };
+    return { v: v };
+  }
+
+  /* ---------- zdarzenia ---------- */
+  function wire() {
+    var fDate = $('#fDate');
+    fDate.value = todayStr(); fDate.max = todayStr();
+    fDate.addEventListener('input', renderMeta);
+    fDate.addEventListener('change', renderMeta);
+
+    $('#entryForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var date = fDate.value, kg = parseNum($('#fKg').value, 20, 400), note = $('#fNote').value.trim().slice(0, 200);
+      if (!validDate(date)) return say('#msg', 'Wybierz datę pomiaru.', true);
+      if (dayOf(date) > dayOf(todayStr())) return say('#msg', 'Data nie może być z przyszłości.', true);
+      if (kg.bad || kg.empty) return say('#msg', 'Wpisz wagę w kilogramach, na przykład 82,4.', true);
+      if (S.demo) { S.demo = false; }
+      var btn = $('#fBtn'); btn.disabled = true;
+      putEntry({ date: date, kg: kg.v, note: note }).then(function () {
+        say('#msg', 'Zapisano: ' + fmt(kg.v) + ' kg, ' + dateLabel(dayOf(date), false) + '.', false);
+        $('#fKg').value = ''; $('#fNote').value = ''; fDate.value = todayStr();
+        renderAll();
+      }).catch(function () {
+        say('#msg', 'Nie udało się zapisać. Sprawdź, czy przeglądarka pozwala zapisywać dane, i spróbuj ponownie.', true);
+      }).then(function () { btn.disabled = !S.loaded; });
+    });
+
+    $('#setForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var g = parseNum($('#sGoal').value, 20, 400), h = parseNum($('#sHeight').value, 100, 250);
+      if (g.bad) return say('#setMsg', 'Waga docelowa powinna mieścić się między 20 a 400 kg.', true);
+      if (h.bad) return say('#setMsg', 'Wzrost podaj w centymetrach, między 100 a 250.', true);
+      putSettings({ goal: g.empty ? null : g.v, height: h.empty ? null : h.v }).then(function () {
+        say('#setMsg', 'Zapisano.', false); renderAll();
+      }).catch(function () {
+        say('#setMsg', 'Nie udało się zapisać. Spróbuj ponownie.', true);
+      });
+    });
+
+    $('#seg').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-range]');
+      if (!b) return;
+      var r = b.getAttribute('data-range');
+      S.range = r === 'all' ? 'all' : +r;
+      renderRange(); drawChart();
+    });
+
+    $('#exitDemo').addEventListener('click', function () { S.demo = false; S.showAll = false; renderAll(); });
+    $('#moreBtn').addEventListener('click', function () { S.showAll = !S.showAll; renderHistory(); });
+
+    $('#chart').addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-act="demo"]')) { S.demo = true; S.showAll = false; renderAll(); }
+    });
+    $('#stats').addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-act="goal"]')) {
+        $('#settingsBox').open = true;
+        $('#sGoal').focus();
+      }
+    });
+    $('#rows').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-act]');
+      if (!b) return;
+      var act = b.getAttribute('data-act'), date = b.getAttribute('data-date');
+      if (act === 'edit') {
+        var e = S.entries.find(function (x) { return x.date === date; });
+        if (!e) return;
+        fDate.value = e.date; $('#fKg').value = String(e.kg).replace('.', ','); $('#fNote').value = e.note;
+        renderMeta();
+        var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        $('#entryForm').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+        $('#fKg').focus();
+      } else if (act === 'del') { S.confirmDel = date; renderHistory(); }
+      else if (act === 'delno') { S.confirmDel = null; renderHistory(); }
+      else if (act === 'delyes') {
+        S.confirmDel = null;
+        delEntry(date).then(renderAll).catch(function () {
+          say('#msg', 'Nie udało się usunąć wpisu. Spróbuj ponownie.', true); renderAll();
+        });
+      }
+    });
+
+    var lastW = 0, timer = null;
+    function onSize() {
+      var w = $('#chart').clientWidth;
+      if (!w || w === lastW) return;
+      lastW = w; clearTimeout(timer); timer = setTimeout(drawChart, 80);
+    }
+    if (window.ResizeObserver) new ResizeObserver(onSize).observe($('#chart'));
+    else window.addEventListener('resize', onSize);
+  }
+
+  /* ---------- eksport / udostępnianie ---------- */
+  function exportRows() {
+    var r = $('#exRange').value, list = addAvg(S.entries);
+    var withDelta = list.map(function (e, i) { return Object.assign({ delta: i > 0 ? e.kg - list[i - 1].kg : null }, e); });
+    if (r !== 'all') { var start = dayOf(todayStr()) - (+r) + 1; withDelta = withDelta.filter(function (e) { return e.day >= start; }); }
+    return withDelta;
+  }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function r2(v) { return Math.round(v * 100) / 100; }
+  function fileStamp() { return 'dziennik-wagi-' + todayStr(); }
+  var wdFmt = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', timeZone: 'UTC' });
+
+  function buildXlsx(rows) {
+    var h = S.settings.height, g = S.settings.goal;
+    var head = ['Data', 'Dzień tygodnia', 'Waga (kg)', 'Zmiana (kg)', 'Średnia 7 dni (kg)'];
+    if (h) head.push('BMI');
+    head.push('Notatka');
+    var data = [head.map(function (t) { return { v: t, s: 'head' }; })];
+    rows.forEach(function (e) {
+      var row = [
+        { v: e.date, s: 'date' },
+        wdFmt.format(new Date(e.day * DAY)),
+        { v: e.kg, s: 'num1' },
+        e.delta == null ? '' : { v: r1(e.delta), s: 'signed' },
+        { v: r2(e.avg), s: 'num1' }
+      ];
+      if (h) row.push({ v: r1(e.kg / Math.pow(h / 100, 2)), s: 'num1' });
+      row.push(e.note || '');
+      data.push(row);
+    });
+    var cols = [12, 15, 11, 12, 18]; if (h) cols.push(8); cols.push(40);
+
+    var sum = [[{ v: 'Podsumowanie', s: 'head' }, { v: '', s: 'head' }]];
+    function line(label, v) { sum.push([{ v: label, s: 'bold' }, v]); }
+    line('Data eksportu', { v: todayStr(), s: 'date' });
+    var rangeTxt = $('#exRange').selectedOptions[0].textContent;
+    line('Zakres', rangeTxt);
+    line('Liczba pomiarów', rows.length);
+    if (rows.length) {
+      var first = rows[0], last = rows[rows.length - 1];
+      var kgs = rows.map(function (e) { return e.kg; });
+      line('Pierwszy pomiar', { v: first.date, s: 'date' });
+      line('Waga na początku (kg)', { v: first.kg, s: 'num1' });
+      line('Ostatni pomiar', { v: last.date, s: 'date' });
+      line('Waga obecnie (kg)', { v: last.kg, s: 'num1b' });
+      line('Zmiana w okresie (kg)', { v: r1(last.kg - first.kg), s: 'signed' });
+      line('Średnia z 7 dni (kg)', { v: r2(last.avg), s: 'num1' });
+      line('Najniższa waga (kg)', { v: Math.min.apply(null, kgs), s: 'num1' });
+      line('Najwyższa waga (kg)', { v: Math.max.apply(null, kgs), s: 'num1' });
+      if (g != null) line('Do celu (kg)', { v: r1(last.kg - g), s: 'signed' });
+      if (h) line('BMI (ostatni pomiar)', { v: r1(last.kg / Math.pow(h / 100, 2)), s: 'num1' });
+    }
+    if (g != null) line('Waga docelowa (kg)', { v: g, s: 'num1' });
+    if (h) line('Wzrost (cm)', h);
+
+    return MiniXLSX.build({
+      title: 'Dziennik wagi', creator: 'Dziennik wagi',
+      sheets: [
+        { name: 'Pomiary', rows: data, cols: cols, freeze: 1, autoFilter: true, headHeight: 20 },
+        { name: 'Podsumowanie', rows: sum, cols: [26, 16], headHeight: 20 }
+      ]
+    });
+  }
+  function csvCell(v) {
+    v = v == null ? '' : String(v);
+    return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+  function buildCsv(rows) {
+    var nf = function (v) { return String(v).replace('.', ','); };
+    var lines = ['Data;Waga (kg);Zmiana (kg);Średnia 7 dni (kg);Notatka'];
+    rows.forEach(function (e) {
+      lines.push([e.date, nf(e.kg), e.delta == null ? '' : nf(r1(e.delta)), nf(r2(e.avg)), csvCell(e.note)].join(';'));
+    });
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+  function download(blob, name) {
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  function needData() {
+    if (!S.entries.length) { say('#exMsg', 'Brak pomiarów do wyeksportowania. Dodaj pierwszy wpis.', true); return null; }
+    var rows = exportRows();
+    if (!rows.length) { say('#exMsg', 'W wybranym zakresie nie ma pomiarów. Wybierz dłuższy okres.', true); return null; }
+    return rows;
+  }
+  function xlsxFile(rows) {
+    var name = fileStamp() + '.xlsx', bytes = buildXlsx(rows);
+    try { return new File([bytes], name, { type: MiniXLSX.MIME }); }
+    catch (e) { var b = new Blob([bytes], { type: MiniXLSX.MIME }); b.name = name; return b; }
+  }
+  function canShareFiles() {
+    try {
+      if (!navigator.share || !navigator.canShare) return false;
+      var f = new File([new Uint8Array(1)], 'test.xlsx', { type: MiniXLSX.MIME });
+      return navigator.canShare({ files: [f] });
+    } catch (e) { return false; }
+  }
+
+  /* ---------- import ---------- */
+  function parseDateAny(s) {
+    s = String(s || '').trim().replace(/^"|"$/g, '');
+    var m;
+    if ((m = /^(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/.exec(s))) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+    if ((m = /^(\d{1,2})[-.\/](\d{1,2})[-.\/](\d{4})/.exec(s))) return m[3] + '-' + pad(+m[2]) + '-' + pad(+m[1]);
+    return null;
+  }
+  function splitCsvLine(line, sep) {
+    var out = [], cur = '', q = false;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (q) {
+        if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+        else cur += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === sep) { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+  function parseCsv(text) {
+    text = text.replace(/^\uFEFF/, '');
+    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim(); });
+    if (!lines.length) return [];
+    var first = lines[0];
+    var sep = first.indexOf(';') >= 0 ? ';' : first.indexOf('\t') >= 0 ? '\t' : ',';
+    var head = splitCsvLine(first, sep).map(function (h) { return h.toLowerCase(); });
+    var hasHead = !parseDateAny(head[0]);
+    var iD = 0, iK = 1, iN = -1;
+    if (hasHead) {
+      head.forEach(function (h, i) {
+        if (/^data|date/.test(h)) iD = i;
+        else if (/wag|weight|kg/.test(h) && !/zmian|średn|sredn|avg|cel/.test(h)) iK = i;
+        else if (/notat|note|uwag|komentarz/.test(h)) iN = i;
+      });
+    }
+    var out = [];
+    lines.slice(hasHead ? 1 : 0).forEach(function (l) {
+      var c = splitCsvLine(l, sep), d = parseDateAny(c[iD]);
+      var kg = parseFloat(String(c[iK] || '').replace(/\s/g, '').replace(',', '.'));
+      if (d) out.push({ date: d, kg: kg, note: iN >= 0 ? (c[iN] || '').trim() : '' });
+    });
+    return out;
+  }
+  function importText(text, name) {
+    var entries, settings = null, t = text.trim();
+    if (/\.json$/i.test(name) || t.charAt(0) === '{' || t.charAt(0) === '[') {
+      var o = JSON.parse(t);
+      entries = Array.isArray(o) ? o : o.entries;
+      if (!Array.isArray(o) && o.settings) settings = cleanSettings(o.settings);
+    } else {
+      entries = parseCsv(text);
+    }
+    var clean = cleanEntries(entries);
+    if (!clean.length) throw new Error('empty');
+    var map = {};
+    S.entries.forEach(function (e) { map[e.date] = e; });
+    var added = 0, replaced = 0;
+    clean.forEach(function (e) { if (map[e.date]) replaced++; else added++; map[e.date] = e; });
+    S.entries = Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.day - b.day; });
+    if (settings) {
+      if (S.settings.goal == null) S.settings.goal = settings.goal;
+      if (S.settings.height == null) S.settings.height = settings.height;
+    }
+    S.demo = false;
+    localSave();
+    return { added: added, replaced: replaced };
+  }
+
+  function wireExport() {
+    var shareOk = canShareFiles();
+    $('#exShare').hidden = !shareOk;
+
+    $('#exShare').addEventListener('click', function () {
+      var rows = needData(); if (!rows) return;
+      var f = xlsxFile(rows);
+      navigator.share({ files: [f], title: 'Dziennik wagi', text: 'Mój dziennik wagi (' + rows.length + ' ' + plural(rows.length, 'pomiar', 'pomiary', 'pomiarów') + ').' })
+        .then(function () { say('#exMsg', 'Udostępniono plik ' + f.name + '.', false); })
+        .catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          download(f, f.name); say('#exMsg', 'Nie udało się udostępnić, więc plik został pobrany.', false);
+        });
+    });
+    $('#exXlsx').addEventListener('click', function () {
+      var rows = needData(); if (!rows) return;
+      var f = xlsxFile(rows); download(f, f.name);
+      say('#exMsg', 'Pobrano ' + f.name + ' (' + rows.length + ' ' + plural(rows.length, 'pomiar', 'pomiary', 'pomiarów') + ').', false);
+    });
+    $('#exCsv').addEventListener('click', function () {
+      var rows = needData(); if (!rows) return;
+      var name = fileStamp() + '.csv';
+      download(new Blob([buildCsv(rows)], { type: 'text/csv;charset=utf-8' }), name);
+      say('#exMsg', 'Pobrano ' + name + '.', false);
+    });
+    $('#bkSave').addEventListener('click', function () {
+      if (!S.entries.length && S.settings.goal == null && S.settings.height == null) return say('#exMsg', 'Nie ma jeszcze czego zapisywać.', true);
+      var data = { app: 'dziennik-wagi', version: 1, exported: new Date().toISOString(),
+        entries: S.entries.map(function (e) { return { date: e.date, kg: e.kg, note: e.note }; }), settings: S.settings };
+      var name = fileStamp() + '.json';
+      download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name);
+      say('#exMsg', 'Zapisano kopię ' + name + '. Trzymaj ją w bezpiecznym miejscu, np. na dysku w chmurze.', false);
+    });
+    $('#bkLoad').addEventListener('click', function () { $('#bkFile').value = ''; $('#bkFile').click(); });
+    $('#bkFile').addEventListener('change', function () {
+      var f = this.files && this.files[0]; if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var r = importText(String(rd.result), f.name);
+          say('#exMsg', 'Wczytano: ' + r.added + ' ' + plural(r.added, 'nowy pomiar', 'nowe pomiary', 'nowych pomiarów') +
+            (r.replaced ? ', zastąpiono ' + r.replaced : '') + '.', false);
+          renderAll();
+        } catch (e) {
+          say('#exMsg', 'Nie udało się odczytać pliku. Użyj kopii .json z tej aplikacji albo CSV z kolumnami data i waga.', true);
+        }
+      };
+      rd.onerror = function () { say('#exMsg', 'Nie udało się otworzyć pliku.', true); };
+      rd.readAsText(f, 'utf-8');
+    });
+    var wipeArmed = false, wipeT = null;
+    $('#wipeBtn').addEventListener('click', function () {
+      var b = this;
+      if (!wipeArmed) {
+        wipeArmed = true; b.textContent = 'Na pewno? Stuknij ponownie, aby usunąć';
+        wipeT = setTimeout(function () { wipeArmed = false; b.textContent = 'Usuń wszystkie dane'; }, 5000);
+        return;
+      }
+      clearTimeout(wipeT); wipeArmed = false; b.textContent = 'Usuń wszystkie dane';
+      S.entries = []; S.settings = { goal: null, height: null }; S.showAll = false; localSave();
+      say('#exMsg', 'Wszystkie dane zostały usunięte z tego urządzenia.', false);
+      renderAll();
+    });
+  }
+
+  /* ---------- PWA: instalacja i aktualizacje ---------- */
+  function wirePwa() {
+    var deferred = null, ib = $('#installBtn');
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; ib.hidden = false; });
+    window.addEventListener('appinstalled', function () { ib.hidden = true; deferred = null; });
+    ib.addEventListener('click', function () {
+      if (!deferred) return;
+      deferred.prompt();
+      deferred.userChoice.finally(function () { deferred = null; ib.hidden = true; });
+    });
+
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    try {
+      if (ios && !standalone && !localStorage.getItem(KEY + '-iostip')) $('#iosTip').hidden = false;
+    } catch (e) {}
+    $('#iosTipClose').addEventListener('click', function () {
+      $('#iosTip').hidden = true;
+      try { localStorage.setItem(KEY + '-iostip', '1'); } catch (e) {}
+    });
+
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    var refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (refreshing) return; refreshing = true; location.reload();
+    });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        function offer(w) {
+          $('#updToast').hidden = false;
+          $('#updBtn').onclick = function () { w.postMessage('skipWaiting'); };
+        }
+        if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+        reg.addEventListener('updatefound', function () {
+          var w = reg.installing;
+          w && w.addEventListener('statechange', function () {
+            if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w);
+          });
+        });
+      }).catch(function () {});
+    });
+  }
+
+  /* ---------- start ---------- */
+  function init() {
+    startLocal();
+    if (location.hash === '#nowy') { try { $('#fKg').focus(); } catch (e) {} }
+    // Poproś przeglądarkę, by nie czyściła danych aplikacji przy braku miejsca
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persisted().then(function (p) { if (!p) navigator.storage.persist(); }).catch(function () {});
+    }
+  }
+
+  wire();
+  wireExport();
+  wirePwa();
+  renderAll();
+  init();
+})();
+</script>
+
+</body></html>
